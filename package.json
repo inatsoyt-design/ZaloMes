@@ -1,0 +1,40 @@
+{
+  "name": "zalomes",
+  "productName": "ZaloMes",
+  "version": "1.0.0",
+  "description": "Zalo + Messenger trên PC, nhiều tài khoản",
+  "author": "inatsoyt-design",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/privacy.test.js",
+    "dist": "electron-builder --win"
+  },
+  "build": {
+    "appId": "com.inatsoyt.zalomes",
+    "files": [
+      "src/**",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "artifactName": "ZaloMes-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": true
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  }
+}
