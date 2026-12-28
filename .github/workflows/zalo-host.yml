@@ -1,0 +1,17 @@
+name: Thử nhúng Zalo PC (Rust)
+on:
+  push:
+    branches: [main]
+    paths: ['experiments/**', '.github/workflows/zalo-host.yml']
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --release
+        working-directory: experiments/zalo-host
+      - run: ./test.ps1
+        working-directory: experiments/zalo-host
+        shell: pwsh

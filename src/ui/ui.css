@@ -71,3 +71,5 @@ body.autohide.right #bar::after{right:auto;left:3px}
 body.autohide.open #bar{transform:none}body.autohide.open #bar::after{opacity:0}
 body.autohide #stage,body.autohide #panel{left:10px}body.autohide.right #stage,body.autohide.right #panel{left:0;right:10px}
 body.autohide.open #stage,body.autohide.open #panel{left:76px}body.autohide.right.open #stage,body.autohide.right.open #panel{left:0;right:76px}
+#upd:not(.on){animation:pulse 1.4s ease-in-out infinite}#upd.on{animation:pop .5s var(--ease)}
+@keyframes pulse{50%{opacity:.35}}

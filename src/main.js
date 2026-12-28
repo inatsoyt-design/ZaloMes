@@ -21,7 +21,7 @@ const DEFAULTS = {
 
 let win, tray, settings, locked = false, overlay = false, quitting = false;
 const views = new Map(), unread = {}, blocked = { seen: 0, typing: 0, online: 0 }, status = {};
-let slide, barW = SIDEBAR, barOpen = false, barAnim, leftAt = 0;
+let update = null, upd, slide, barW = SIDEBAR, barOpen = false, barAnim, leftAt = 0;
 const file = () => path.join(app.getPath('userData'), 'settings.json');
 const load = () => {
   try {
@@ -32,7 +32,7 @@ const load = () => {
 const save = () => fs.writeFileSync(file(), JSON.stringify(settings, null, 2));
 const hash = (pin, salt) => crypto.scryptSync(pin, salt, 32).toString('hex');
 const toUI = (ch, v) => win && !win.isDestroyed() && win.webContents.send(ch, v);
-const state = () => ({ ...settings, pin: !!settings.pin, ringtone: settings.ringtone && path.basename(settings.ringtone), unread, blocked, status, locked, custom: Object.keys(settings.customIcons), icons: { ...settings.icons, ...settings.customIcons }, version: app.getVersion() });
+const state = () => ({ ...settings, pin: !!settings.pin, ringtone: settings.ringtone && path.basename(settings.ringtone), update, unread, blocked, status, locked, custom: Object.keys(settings.customIcons), icons: { ...settings.icons, ...settings.customIcons }, version: app.getVersion() });
 const push = () => toUI('state', state());
 const accountOf = wc => [...views].find(([, v]) => v.webContents === wc || v.popups.has(wc))?.[0];
 const viewConfig = a => ({ platform: a.platform, privacy: settings.privacy, ringtone: !!settings.ringtone, quiet: settings.dnd || !!a.muted });
@@ -222,16 +222,28 @@ function applyApp() {
 function updater() {
   if (!app.isPackaged) return null;
   const { autoUpdater } = require('electron-updater');
+  const notify = (title, body) => {
+    if (!Notification.isSupported()) return;
+    const n = new Notification({ title, body, icon: path.join(__dirname, 'icon.png') });
+    n.on('click', () => { win.show(); win.focus(); });
+    n.show();
+  };
+  autoUpdater.on('update-available', i => {
+    if (update?.version === i.version) return;
+    update = { version: i.version, percent: 0, ready: false }; push();
+    notify('ZaloMes có bản mới ' + i.version, 'Đang tải về…');
+  });
+  autoUpdater.on('download-progress', p => { if (update) { update.percent = Math.round(p.percent); push(); } });
   autoUpdater.on('update-downloaded', async i => {
-    const r = await dialog.showMessageBox(win, { message: `Đã tải bản ${i.version}. Cài và mở lại ngay?`, buttons: ['Cài ngay', 'Để sau'] });
-    if (r.response === 0) { quitting = true; autoUpdater.quitAndInstall(); }
+    if (update?.ready) return;
+    update = { version: i.version, percent: 100, ready: true }; push();
+    notify('Bản ' + i.version + ' đã sẵn sàng', 'Bấm nút ⬆ trên thanh bên để cài.');
   });
   autoUpdater.on('error', e => console.error(e.message));
   return autoUpdater;
 }
 
 const SETTABLE = ['theme', 'accent', 'sidebarRight', 'zoom', 'css', 'privacy', 'dnd', 'blurOnHide', 'alwaysOnTop', 'autoStart', 'closeToTray', 'hideKey', 'autoHide'];
-let upd;
 const commands = {
   state: () => state(),
   select: id => select(id),
@@ -298,6 +310,11 @@ const commands = {
     if (ok) { locked = false; layout(); push(); }
     return ok;
   },
+  install: async () => {
+    if (!update?.ready) return;
+    const r = await dialog.showMessageBox(win, { message: `Cài bản ${update.version} và mở lại app ngay?`, buttons: ['Cài ngay', 'Để sau'] });
+    if (r.response === 0) { quitting = true; require('electron-updater').autoUpdater.quitAndInstall(); }
+  },
   update: () => upd ? upd.checkForUpdates().then(() => 'Đã kiểm tra, có bản mới sẽ tự tải.').catch(e => 'Lỗi: ' + e.message) : 'Chỉ cập nhật được ở bản đã cài đặt.'
 };
 
@@ -347,7 +364,7 @@ else app.whenReady().then(() => {
   setInterval(watchMouse, 80);
   upd = updater();
   upd?.checkForUpdates().catch(() => {});
-  if (upd) setInterval(() => upd.checkForUpdates().catch(() => {}), 4 * 3600 * 1000);
+  if (upd) setInterval(() => upd.checkForUpdates().catch(() => {}), 30 * 60 * 1000);
 });
 app.on('second-instance', () => { win?.show(); win?.focus(); });
 app.on('before-quit', () => { quitting = true; });

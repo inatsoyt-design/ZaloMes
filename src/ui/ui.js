@@ -3,6 +3,7 @@ const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.crea
 // Biểu tượng công cụ (tự vẽ)
 const PATHS = {
   add: 'M12 5v14M5 12h14',
+  up: 'M12 19V5M6 11l6-6 6 6',
   bell: 'M6 9a6 6 0 0 1 12 0c0 6 2 7 2 8H4c0-1 2-2 2-8M10 20a2 2 0 0 0 4 0',
   off: 'M6 9a6 6 0 0 1 12 0c0 6 2 7 2 8H4c0-1 2-2 2-8M10 20a2 2 0 0 0 4 0M4 4l16 16',
   gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4'
@@ -79,13 +80,20 @@ function render(s) {
     movePill();
   }
 
+  const u = s.update, ub = $('#upd');
+  ub.hidden = !u;
+  if (u) {
+    ub.title = u.ready ? `Cài bản ${u.version}` : `Đang tải bản ${u.version}: ${u.percent}%`;
+    ub.classList.toggle('on', u.ready);
+  }
+
   const st = s.status[s.active], stage = $('#stage');
   stage.classList.toggle('error', st === 'error');
   stage.querySelector('p').textContent = st === 'error' ? 'Không tải được trang. Kiểm tra mạng rồi thử lại.' : 'Đang tải…';
   stage.querySelector('button').hidden = st !== 'error';
 
   const c = $('#blocked');
-  if (c) c.textContent = `Đã chặn từ lúc mở app: đã xem ${s.blocked.seen}, đang nhập ${s.blocked.typing}, online ${s.blocked.online}`;
+  if (c) c.textContent = `Đã chặn từ lúc mở app: đã xem ${s.blocked.seen}, đang soạn tin ${s.blocked.typing}, online ${s.blocked.online}`;
 }
 
 const section = (title, ...kids) => el('section', {}, el('h3', {}, title), ...kids);
@@ -130,7 +138,7 @@ const TABS = {
   'Riêng tư': () => {
     const priv = k => v => set({ privacy: { ...S.privacy, [k]: v } });
     return [section('Ẩn hoạt động', check('Ẩn "đã xem" (Zalo ẩn cả "đã nhận")', S.privacy.seen, priv('seen')),
-      check('Ẩn "đang nhập"', S.privacy.typing, priv('typing')),
+      check('Ẩn "đang soạn tin"', S.privacy.typing, priv('typing')),
       check('Ẩn online (thử nghiệm)', S.privacy.online, priv('online')),
       note('Messenger: chat mã hoá đầu cuối có thể không chặn được. Hãy thử bằng tài khoản phụ trước.'),
       note('', 'blocked'))];
@@ -177,6 +185,8 @@ function settingsPage(wrap) {
 }
 
 $('#add').append(icon('add'));
+$('#upd').append(icon('up'));
+$('#upd').onclick = () => zm.call('install');
 $('#gear').append(icon('gear'));
 $('#add').onclick = () => open(mode === 'add' ? null : 'add');
 $('#gear').onclick = () => open(mode === 'settings' ? null : 'settings');
