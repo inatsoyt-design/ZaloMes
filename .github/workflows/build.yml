@@ -16,6 +16,9 @@ jobs:
       - run: npm install
       - run: npm test
       - run: npm version --no-git-tag-version 1.0.${{ github.run_number }}
-      - run: npx electron-builder --win --publish always
+      - run: npx electron-builder --win --publish never
+      # Tạo Release một lần với đủ file, latest.yml cần cho tự cập nhật
+      - run: gh release create "v1.0.${{ github.run_number }}" dist/*.exe dist/*.exe.blockmap dist/latest.yml --title "1.0.${{ github.run_number }}" --target "${{ github.sha }}" --generate-notes
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
