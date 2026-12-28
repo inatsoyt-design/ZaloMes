@@ -1,4 +1,4 @@
-const { app, BrowserWindow, WebContentsView, ipcMain, session, shell, Tray, Menu, globalShortcut, dialog, nativeImage, nativeTheme, Notification } = require('electron');
+const { app, BrowserWindow, WebContentsView, screen, ipcMain, session, shell, Tray, Menu, globalShortcut, dialog, nativeImage, nativeTheme, Notification } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -16,12 +16,12 @@ const DEFAULTS = {
   theme: 'system', accent: '#0a7cff', sidebarRight: false, zoom: 1, css: { zalo: '', messenger: '' },
   privacy: { seen: false, typing: false, online: false },
   dnd: false, blurOnHide: false, alwaysOnTop: false, autoStart: false, closeToTray: true,
-  hideKey: 'CommandOrControl+Shift+H', ringtone: null, pin: null, icons: {}, customIcons: {}
+  hideKey: 'CommandOrControl+Shift+H', ringtone: null, pin: null, autoHide: false, icons: {}, customIcons: {}
 };
 
 let win, tray, settings, locked = false, overlay = false, quitting = false;
 const views = new Map(), unread = {}, blocked = { seen: 0, typing: 0, online: 0 }, status = {};
-let slide;
+let slide, barW = SIDEBAR, barOpen = false, barAnim, leftAt = 0;
 const file = () => path.join(app.getPath('userData'), 'settings.json');
 const load = () => {
   try {
@@ -77,6 +77,26 @@ function wire(wc, a, view, preload) {
   });
 }
 
+async function fetchImage(ses, url) {
+  const r = await ses.fetch(url);
+  const type = r.headers.get('content-type') || '';
+  const buf = Buffer.from(await r.arrayBuffer());
+  if (!r.ok || !type.startsWith('image/') || buf.length > 300000) return null;
+  return `data:${type};base64,${buf.toString('base64')}`;
+}
+// facebook.com trả icon Facebook, nên lấy icon Messenger do messenger.com khai báo
+let mesIcon;
+function messengerIcon(ses) {
+  return mesIcon ||= (async () => {
+    const r = await ses.fetch('https://www.messenger.com/', { credentials: 'omit' });
+    if (!new URL(r.url).hostname.endsWith('messenger.com')) return null;
+    const links = (await r.text()).match(/<link\b[^>]*>/g) || [];
+    const pick = rel => links.find(l => l.includes(`rel="${rel}"`));
+    const tag = pick('apple-touch-icon') || pick('icon') || pick('shortcut icon');
+    const href = tag && /href="([^"]+)"/.exec(tag)?.[1];
+    return href ? fetchImage(ses, new URL(href.replace(/&amp;/g, '&'), r.url).href) : null;
+  })().catch(() => null).then(d => { if (!d) mesIcon = undefined; return d; });
+}
 function addView(a) {
   const preload = buildPreload();
   setupSession(session.fromPartition(`persist:${a.id}`), a);
@@ -93,7 +113,9 @@ function addView(a) {
   wc.on('did-fail-load', (_, code, desc, url, main) => { if (main && code !== -3) { failed = true; mark('error'); } });
   wc.on('dom-ready', () => { if (!failed) mark('ready'); });
   // Biểu tượng lấy trực tiếp từ trang web của dịch vụ
+  if (a.platform === 'messenger') messengerIcon(wc.session).then(d => { if (d) { settings.icons[a.id] = d; save(); push(); } });
   wc.on('page-favicon-updated', async (_, urls) => {
+    if (a.platform === 'messenger' && (await messengerIcon(wc.session))) return;
     try {
       const r = await wc.session.fetch(urls[0]);
       const type = r.headers.get('content-type') || 'image/x-icon';
@@ -124,7 +146,7 @@ function layout() {
   const [w, h] = win.getContentSize();
   for (const [id, v] of views) {
     v.setVisible(!locked && !overlay && id === settings.active && status[id] === 'ready');
-    v.setBounds({ x: settings.sidebarRight ? 0 : SIDEBAR, y: 0, width: Math.max(0, w - SIDEBAR), height: h });
+    v.setBounds({ x: settings.sidebarRight ? 0 : barW, y: 0, width: Math.max(0, w - barW), height: h });
   }
 }
 function select(id) {
@@ -143,6 +165,31 @@ function slideIn(v) {
     v.setBounds({ ...end, y: end.y + Math.round(28 * (1 - t) ** 3) });
     if (t === 1) clearInterval(slide);
   }, 16);
+}
+// Thanh bên tự ẩn. Khung chat là lớp riêng nằm trên giao diện nên phải co giãn từ đây.
+const PEEK = 10;
+function setBar(open) {
+  barOpen = open; toUI('bar', open);
+  clearInterval(barAnim);
+  const from = barW, to = open ? SIDEBAR : PEEK, start = Date.now();
+  barAnim = setInterval(() => {
+    const t = Math.min(1, (Date.now() - start) / 240);
+    barW = Math.round(from + (to - from) * (1 - (1 - t) ** 3));
+    if (win.isDestroyed()) return clearInterval(barAnim);
+    layout();
+    if (t === 1) clearInterval(barAnim);
+  }, 16);
+}
+// Theo dõi vị trí chuột: ổn định hơn sự kiện rê chuột khi có nhiều lớp web
+function watchMouse() {
+  if (!settings.autoHide || locked || !win.isVisible() || win.isMinimized()) return;
+  const p = screen.getCursorScreenPoint(), b = win.getContentBounds();
+  const x = settings.sidebarRight ? b.x + b.width - p.x : p.x - b.x;
+  const inside = p.y >= b.y && p.y <= b.y + b.height && x >= 0;
+  if (!barOpen) { if (inside && x <= PEEK && win.isFocused()) setBar(true); return; }
+  if (overlay || (inside && x <= SIDEBAR + 8)) leftAt = 0;
+  else if (!leftAt) leftAt = Date.now();
+  else if (Date.now() - leftAt > 350) { leftAt = 0; setBar(false); }
 }
 function cycle(sameOtherPlatform) {
   const list = settings.accounts, cur = list.find(a => a.id === settings.active);
@@ -167,6 +214,8 @@ function applyApp() {
   globalShortcut.unregisterAll();
   try { globalShortcut.register(settings.hideKey, toggleWindow); } catch {}
   for (const id of views.keys()) applyLook(id);
+  if (!settings.autoHide) { clearInterval(barAnim); barW = SIDEBAR; barOpen = false; }
+  else if (!overlay && !barOpen) barW = PEEK;
   layout();
 }
 
@@ -181,7 +230,7 @@ function updater() {
   return autoUpdater;
 }
 
-const SETTABLE = ['theme', 'accent', 'sidebarRight', 'zoom', 'css', 'privacy', 'dnd', 'blurOnHide', 'alwaysOnTop', 'autoStart', 'closeToTray', 'hideKey'];
+const SETTABLE = ['theme', 'accent', 'sidebarRight', 'zoom', 'css', 'privacy', 'dnd', 'blurOnHide', 'alwaysOnTop', 'autoStart', 'closeToTray', 'hideKey', 'autoHide'];
 let upd;
 const commands = {
   state: () => state(),
@@ -209,6 +258,11 @@ const commands = {
     settings.accounts = settings.accounts.filter(a => a.id !== id);
     if (settings.active === id) settings.active = settings.accounts[0].id;
     save(); badge(); layout(); push();
+  },
+  reorder: ids => {
+    const byId = new Map(settings.accounts.map(a => [a.id, a]));
+    if (!Array.isArray(ids) || ids.length !== byId.size || !ids.every(i => byId.has(i)) || new Set(ids).size !== ids.length) return;
+    settings.accounts = ids.map(i => byId.get(i)); save(); push();
   },
   icon: async ({ id, clear }) => {
     if (!settings.accounts.some(a => a.id === id)) return;
@@ -290,6 +344,7 @@ else app.whenReady().then(() => {
   tray.on('click', () => win.show());
   badge();
   applyApp();
+  setInterval(watchMouse, 80);
   upd = updater();
   upd?.checkForUpdates().catch(() => {});
   if (upd) setInterval(() => upd.checkForUpdates().catch(() => {}), 4 * 3600 * 1000);

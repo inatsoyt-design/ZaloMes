@@ -62,3 +62,12 @@ textarea{width:100%;height:84px;margin:6px 0 10px;font-family:Consolas,monospace
 @keyframes pop{from{opacity:0;scale:.5}}
 @keyframes shake{25%{translate:-10px}50%{translate:8px}75%{translate:-4px}}
 @media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}.orb{animation:spin 2s linear infinite!important}}
+
+.acc.drag{opacity:.35;scale:.9}
+#bar{transition:transform .24s var(--ease)}#stage,#panel{transition:inset .24s var(--ease)}
+body.autohide #bar{transform:translateX(-66px)}body.autohide.right #bar{transform:translateX(66px)}
+body.autohide #bar::after{content:"";position:absolute;right:3px;top:calc(50% - 24px);width:4px;height:48px;border-radius:2px;background:var(--accent);transition:opacity .2s}
+body.autohide.right #bar::after{right:auto;left:3px}
+body.autohide.open #bar{transform:none}body.autohide.open #bar::after{opacity:0}
+body.autohide #stage,body.autohide #panel{left:10px}body.autohide.right #stage,body.autohide.right #panel{left:0;right:10px}
+body.autohide.open #stage,body.autohide.open #panel{left:76px}body.autohide.right.open #stage,body.autohide.right.open #panel{left:0;right:76px}

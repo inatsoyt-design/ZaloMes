@@ -13,13 +13,35 @@ function icon(name) {
 }
 const NAMES = { zalo: 'Zalo', messenger: 'Messenger' };
 let S, mode = null, tab = 'Riêng tư'; // mode: null | 'settings' | 'add' | id tài khoản
-const buttons = new Map(), divider = el('hr');
+const buttons = new Map();
+let dragging = null;
+const movePill = () => { const on = buttons.get(S.active); if (on) $('#pill').style.transform = `translateY(${on.offsetTop + 8}px)`; };
+
+// Đổi chỗ trong danh sách, các nút còn lại trượt mượt tới vị trí mới
+function moveOver(target, y) {
+  const box = $('#accounts'), r = target.getBoundingClientRect();
+  const ref = y > r.top + r.height / 2 ? target.nextSibling : target;
+  if (ref === dragging || dragging.nextSibling === ref) return;
+  const list = [...box.querySelectorAll('.acc')], before = list.map(b => b.getBoundingClientRect().top);
+  box.insertBefore(dragging, ref);
+  list.forEach((b, i) => {
+    const d = before[i] - b.getBoundingClientRect().top;
+    if (d) b.animate([{ translate: `0 ${d}px` }, { translate: '0 0' }], { duration: 260, easing: 'cubic-bezier(.22,1,.36,1)' });
+  });
+  movePill();
+}
 
 // Giữ nguyên nút đã có để animation không chạy lại mỗi lần cập nhật
 function accountButton(a) {
   let b = buttons.get(a.id);
   if (!b) {
-    b = el('button', { className: 'acc' });
+    b = el('button', { className: 'acc', draggable: true });
+    b.dataset.id = a.id;
+    b.ondragstart = e => { dragging = b; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', a.id); requestAnimationFrame(() => b.classList.add('drag')); };
+    b.ondragend = () => {
+      dragging = null; b.classList.remove('drag');
+      zm.call('reorder', [...$('#accounts').querySelectorAll('.acc')].map(x => x.dataset.id));
+    };
     b.onclick = () => { open(null); zm.call('select', a.id); };
     b.oncontextmenu = e => { e.preventDefault(); open(a.id); };
     buttons.set(a.id, b);
@@ -48,13 +70,14 @@ function render(s) {
   $('#dnd').replaceChildren(icon(s.dnd ? 'off' : 'bell'));
   $('#dnd').classList.toggle('on', s.dnd);
 
-  const nodes = ['zalo', 'messenger'].map(p => s.accounts.filter(a => a.platform === p).map(accountButton));
-  const want = [$('#pill'), ...nodes[0], divider, ...nodes[1]];
-  const box = $('#accounts');
-  want.forEach((node, i) => { if (box.children[i] !== node) box.insertBefore(node, box.children[i] || null); });
-  while (box.children.length > want.length) box.lastChild.remove();
-  const on = buttons.get(s.active);
-  if (on) $('#pill').style.transform = `translateY(${on.offsetTop + 8}px)`;
+  document.body.classList.toggle('autohide', s.autoHide);
+  if (!dragging) {
+    const box = $('#accounts');
+    const want = [$('#pill'), ...s.accounts.map(accountButton)];
+    want.forEach((node, i) => { if (box.children[i] !== node) box.insertBefore(node, box.children[i] || null); });
+    while (box.children.length > want.length) box.lastChild.remove();
+    movePill();
+  }
 
   const st = s.status[s.active], stage = $('#stage');
   stage.classList.toggle('error', st === 'error');
@@ -120,7 +143,8 @@ const TABS = {
     return [section('Hiển thị', row('Chế độ', theme),
       row('Màu nhấn', el('input', { type: 'color', value: S.accent, onchange: e => set({ accent: e.target.value }) })),
       row('Thu phóng khung chat', el('input', { type: 'range', min: 0.7, max: 1.6, step: 0.1, value: S.zoom, onchange: e => set({ zoom: Number(e.target.value) }) })),
-      check('Thanh tài khoản bên phải', S.sidebarRight, v => set({ sidebarRight: v }))),
+      check('Thanh tài khoản bên phải', S.sidebarRight, v => set({ sidebarRight: v })),
+      check('Tự ẩn thanh bên (rê chuột vào mép để hiện)', S.autoHide, v => set({ autoHide: v }))),
     section('CSS nâng cao', css('zalo'), css('messenger'))];
   },
   'Âm thanh': () => [section('Nhạc chuông cuộc gọi', note(S.ringtone || 'Đang dùng chuông mặc định'),
@@ -165,6 +189,14 @@ $('#lock form').onsubmit = async e => {
   $('#lock').classList.remove('shake');
   if (!ok) { void $('#lock').offsetWidth; $('#lock').classList.add('shake'); }
 };
+$('#accounts').ondragover = e => {
+  if (!dragging) return;
+  e.preventDefault();
+  const t = e.target.closest('.acc');
+  if (t && t !== dragging && !t.getAnimations().some(x => x.playState === 'running')) moveOver(t, e.clientY);
+};
+$('#accounts').ondrop = e => e.preventDefault();
+zm.on('bar', on => document.body.classList.toggle('open', on));
 zm.on('state', render);
 zm.on('ring', async on => {
   const r = $('#ring');
