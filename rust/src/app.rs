@@ -20,7 +20,7 @@ use windows_core::{w, Interface, PWSTR};
 use wry::http::{Request, Response};
 use wry::{
     MemoryUsageLevel, NewWindowResponse, PermissionKind, PermissionResponse, Rect, WebContext, WebView,
-    WebViewBuilder, WebViewExtWindows,
+    WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows,
 };
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -43,19 +43,18 @@ enum Ev {
 
 struct View {
     web: WebView,
-    // phải sống lâu bằng webview
-    _ctx: WebContext,
 }
 
 struct App {
     window: Window,
     ui: WebView,
     views: HashMap<String, View>,
+    // Dùng chung một thư mục dữ liệu (một tiến trình trình duyệt) để đỡ RAM; mỗi tài khoản một profile riêng
+    ctx: WebContext,
     zalo: ZaloPc,
     proxy: EventLoopProxy<Ev>,
     cfg: Value,
     data: PathBuf,
-    local: PathBuf,
     unread: HashMap<String, u64>,
     blocked: HashMap<&'static str, u64>,
     status: HashMap<String, &'static str>,
@@ -206,13 +205,13 @@ impl App {
             self.status.insert(id, if ZaloPc::installed() { "loading" } else { "missing" });
             return;
         }
-        let mut ctx = WebContext::new(Some(self.local.join("profiles").join(&id)));
         let init = format!(
             "if(window.top===window){{const module={{}};{}\n;module.exports({});}}\n{}\n{}",
             include_str!("../../src/page-hook.js"), self.view_config(a), include_str!("hook.js"), include_str!("keys.js")
         );
         let (p1, p2, p3, id1, id2, id3, site) = (self.proxy.clone(), self.proxy.clone(), self.proxy.clone(), id.clone(), id.clone(), id.clone(), platform.clone());
-        let built = WebViewBuilder::new_with_web_context(&mut ctx)
+        let built = WebViewBuilder::new_with_web_context(&mut self.ctx)
+            .with_profile_name(id.clone())
             .with_visible(false)
             .with_initialization_script(init)
             .with_ipc_handler(move |r: Request<String>| { let _ = p1.send_event(Ev::Page(id1.clone(), r.into_body())); })
@@ -240,7 +239,7 @@ impl App {
         // Chỉ tải trang sau khi đã gắn bộ lọc
         let _ = web.load_url(url_of(&platform));
         self.status.insert(id.clone(), "loading");
-        self.views.insert(id, View { web, _ctx: ctx });
+        self.views.insert(id, View { web });
     }
 
     fn apply_view(&self, id: &str) {
@@ -544,12 +543,10 @@ impl App {
                     && rfd::MessageDialog::new().set_title("ZaloMes").set_description("Xoá tài khoản này khỏi app? Tài khoản web sẽ bị đăng xuất và xoá dữ liệu.")
                         .set_buttons(rfd::MessageButtons::YesNo).set_parent(&self.window).show() == rfd::MessageDialogResult::Yes;
                 if ok {
-                    let had_view = self.views.get(&target).map(|v| v.web.clear_all_browsing_data()).is_some();
-                    self.views.remove(&target);
+                    if let Some(v) = self.views.remove(&target) { let _ = v.web.clear_all_browsing_data(); }
                     if let Some(list) = self.cfg["accounts"].as_array_mut() { list.retain(|a| a["id"] != target.as_str()); }
                     for k in ["icons", "customIcons"] { if let Some(m) = self.cfg[k].as_object_mut() { m.remove(&target); } }
                     self.unread.remove(&target); self.status.remove(&target);
-                    if had_view { let _ = std::fs::remove_dir_all(self.local.join("profiles").join(&target)); }
                     if self.active() == target { self.cfg["active"] = self.accounts()[0]["id"].clone(); }
                     self.save(); self.layout(); self.push();
                 }
@@ -697,9 +694,9 @@ pub fn run() {
         .build(&event_loop)
         .expect("window");
 
-    let mut ui_ctx = WebContext::new(Some(local.join("profiles").join("ui")));
+    let mut ctx = WebContext::new(Some(local.join("webview")));
     let p = proxy.clone();
-    let ui = WebViewBuilder::new_with_web_context(&mut ui_ctx)
+    let ui = WebViewBuilder::new_with_web_context(&mut ctx)
         .with_custom_protocol("app".into(), |_, req| serve(req))
         .with_initialization_script(format!("{}\n{}", include_str!("bridge.js"), include_str!("keys.js")))
         .with_ipc_handler(move |r: Request<String>| { let _ = p.send_event(Ev::Ui(r.into_body())); })
@@ -733,7 +730,7 @@ pub fn run() {
 
     let locked = !cfg["pin"].is_null();
     let mut app = App {
-        window, ui, views: HashMap::new(), zalo: ZaloPc::default(), proxy: proxy.clone(), cfg, data, local,
+        window, ui, ctx, views: HashMap::new(), zalo: ZaloPc::default(), proxy: proxy.clone(), cfg, data,
         unread: HashMap::new(), blocked: HashMap::new(), status: HashMap::new(), update: Value::Null,
         locked, overlay: false, blur: false, bar: SIDEBAR, bar_open: false, bar_anim: None, left_at: None,
         hotkeys: GlobalHotKeyManager::new().expect("hotkey"), keys: Vec::new(), tray,
@@ -743,7 +740,6 @@ pub fn run() {
     let mut last_log = Instant::now();
 
     event_loop.run(move |event, _, flow| {
-        let _keep = &ui_ctx;
         let wait = if app.bar_anim.is_some() { 16 } else if app.flag("autoHide") { 80 } else { 500 };
         *flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(wait));
         match event {
