@@ -722,7 +722,7 @@ pub fn run() {
     let menu = Menu::new();
     let _ = menu.append_items(&[&open_item, &quit_item]);
     let p = proxy.clone();
-    MenuEvent::set_event_handler(Some(move |e: MenuEvent| { let _ = p.send_event(Ev::Tray(e.id.0 == "quit")); }));
+    MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |e: MenuEvent| { let _ = p.send_event(Ev::Tray(e.id.0 == "quit")); })));
     let tray = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)
