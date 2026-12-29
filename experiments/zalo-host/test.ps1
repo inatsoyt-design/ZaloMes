@@ -1,9 +1,16 @@
 # Chạy trên máy Windows của GitHub: cài Zalo PC chính thức rồi thử nhúng
 $ErrorActionPreference = 'Stop'
-curl.exe -sSL -o "$env:TEMP\ZaloSetup.exe" "https://zalo.me/download/zalo-pc"
-Get-Item "$env:TEMP\ZaloSetup.exe" | Select-Object Length
-Get-AuthenticodeSignature "$env:TEMP\ZaloSetup.exe" | Format-List Status, @{n='Signer';e={$_.SignerCertificate.Subject}}
-if ((Get-AuthenticodeSignature "$env:TEMP\ZaloSetup.exe").Status -ne 'Valid') { throw 'Bo cai khong co chu ky hop le' }
+# Lấy link chính thức + SHA256 từ kho winget của Microsoft
+$h = @{ Authorization = "Bearer $env:GH_TOKEN"; 'User-Agent' = 'zalomes' }
+$base = 'https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests/v/VNGCorp/Zalo'
+$ver = (Invoke-RestMethod $base -Headers $h | Where-Object { $_.type -eq 'dir' -and $_.name -match '^\d+(\.\d+)+$' } | Sort-Object { [version]$_.name } | Select-Object -Last 1).name
+$file = Invoke-RestMethod "$base/$ver/VNGCorp.Zalo.installer.yaml" -Headers $h
+$yaml = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($file.content))
+$url = [regex]::Match($yaml, 'InstallerUrl:\s*(\S+)').Groups[1].Value
+$sha = [regex]::Match($yaml, 'InstallerSha256:\s*(\S+)').Groups[1].Value
+Write-Output "Zalo $ver $url"
+curl.exe -sSfL -o "$env:TEMP\ZaloSetup.exe" $url
+if ((Get-FileHash "$env:TEMP\ZaloSetup.exe" -Algorithm SHA256).Hash -ne $sha) { throw 'Sai ma SHA256' }
 Start-Process "$env:TEMP\ZaloSetup.exe" -ArgumentList '/S'
 for ($i = 0; $i -lt 36; $i++) {
   Start-Sleep 5
