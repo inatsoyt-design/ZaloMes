@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 # Lấy link chính thức + SHA256 từ kho winget của Microsoft
 $h = @{ Authorization = "Bearer $env:GH_TOKEN"; 'User-Agent' = 'zalomes' }
 $base = 'https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests/v/VNGCorp/Zalo'
-$ver = (Invoke-RestMethod $base -Headers $h | Where-Object { $_.type -eq 'dir' -and $_.name -match '^\d+(\.\d+)+$' } | Sort-Object { [version]$_.name } | Select-Object -Last 1).name
+$ver = ((Invoke-RestMethod $base -Headers $h) | Where-Object { $_.type -eq 'dir' -and $_.name -match '^\d+(\.\d+)+$' } | Sort-Object { [version]$_.name } | Select-Object -Last 1).name
 $file = Invoke-RestMethod "$base/$ver/VNGCorp.Zalo.installer.yaml" -Headers $h
 $yaml = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($file.content))
 $url = [regex]::Match($yaml, 'InstallerUrl:\s*(\S+)').Groups[1].Value
