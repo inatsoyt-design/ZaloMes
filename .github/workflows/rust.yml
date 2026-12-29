@@ -1,0 +1,40 @@
+name: Bản Rust
+on:
+  push:
+    branches: [main]
+    paths: ['rust/**', 'src/page-hook.js', '.github/workflows/rust.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Đặt số phiên bản
+        shell: bash
+        run: sed -i 's/^version = "0.1.0"/version = "0.1.${{ github.run_number }}"/' rust/Cargo.toml
+      - run: cargo test --release
+        working-directory: rust
+      - run: cargo build --release
+        working-directory: rust
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Bản Electron để so RAM
+        run: |
+          npm install
+          npx electron-builder --win --dir --publish never
+      - run: ./test.ps1
+        working-directory: rust
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # prerelease: không ảnh hưởng việc tự cập nhật của bản Electron
+      - name: Phát hành
+        shell: bash
+        run: |
+          cp rust/target/release/zalomes.exe ZaloMes-rs.exe
+          gh release create "rs-v0.1.${{ github.run_number }}" ZaloMes-rs.exe --prerelease --title "Rust 0.1.${{ github.run_number }} (thử nghiệm)" --notes "Bản viết bằng Rust, chạy thẳng file exe." --target "${{ github.sha }}"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

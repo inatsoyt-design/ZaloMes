@@ -1,0 +1,16 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src data:">
+<link rel="stylesheet" href="ui.css"></head><body>
+<nav id="bar">
+  <img id="logo" src="../icon.png" alt="ZaloMes">
+  <div id="accounts"><i id="pill"></i></div>
+  <button class="tool" id="upd" hidden></button>
+  <button class="tool" id="add" title="Thêm tài khoản"></button>
+  <button class="tool" id="dnd" title="Không làm phiền"></button>
+  <button class="tool" id="gear" title="Cài đặt"></button>
+</nav>
+<div id="stage"><div class="orb"></div><p></p><button class="primary" hidden>Thử lại</button></div>
+<main id="panel" hidden></main>
+<div id="lock" hidden><form><img src="../icon.png" alt=""><h2>ZaloMes đã khoá</h2><input type="password" id="pin" placeholder="Nhập mã PIN" autocomplete="off"><button class="primary">Mở khoá</button><p id="err"></p></form></div>
+<audio id="ring" loop></audio>
+<script src="ui.js"></script></body></html>
